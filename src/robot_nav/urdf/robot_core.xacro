@@ -1,0 +1,280 @@
+<?xml version="1.0"?>
+<!--
+  ============================================================
+  robot_core.xacro   v5 (修复雷达自遮挡)
+  ============================================================
+
+  修改说明：
+  1. 删除了 laser_link 的 <collision> 标签。
+     Gazebo 的雷达射线从中心发出，如果雷达自身有碰撞体，
+     射线会在 0.04m 处被自己挡住，导致 /scan 数据全为 -.inf。
+     删掉 collision 后，激光可以正常扫向外部环境。
+
+  2. 保留了前万向轮抬高 1mm 的防抖设计，以及所有原有的惯性参数。
+-->
+
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ==================== 尺寸参数 ==================== -->
+  <xacro:property name="PI" value="3.141592653589793"/>
+  <xacro:property name="base_len" value="0.40"/>
+  <xacro:property name="base_wid" value="0.30"/>
+  <xacro:property name="base_hgt" value="0.12"/>
+  <xacro:property name="base_z"   value="0.14"/>
+
+  <xacro:property name="wheel_r"   value="0.0675"/>
+  <xacro:property name="wheel_w"   value="0.03"/>
+  <xacro:property name="wheel_y"   value="0.175"/>
+  <xacro:property name="wheel_sep" value="0.35"/>
+  <xacro:property name="wheel_z"   value="${wheel_r - base_z}"/>
+
+  <xacro:property name="caster_r" value="0.02"/>
+  <xacro:property name="caster_x" value="-0.15"/>
+  <xacro:property name="caster_z" value="${caster_r - base_z}"/>
+
+  <!-- 前万向轮：显式给出正值，不依赖负号求值；抬高 1 mm 避免四点过约束 -->
+  <xacro:property name="caster_front_x"   value="0.15"/>
+  <xacro:property name="caster_front_lift" value="0.001"/>
+  <xacro:property name="caster_front_z"   value="${caster_z + caster_front_lift}"/>
+
+  <xacro:property name="lidar_z" value="0.15"/>
+  <xacro:property name="cam_x"   value="0.19"/>
+  <xacro:property name="cam_z"   value="0.07"/>
+
+  <!-- ==================== 惯性宏 ==================== -->
+  <xacro:macro name="box_inertial" params="mass x y z">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass*(y*y+z*z)/12}" ixy="0.0" ixz="0.0"
+               iyy="${mass*(x*x+z*z)/12}" iyz="0.0"
+               izz="${mass*(x*x+y*y)/12}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="cylinder_inertial" params="mass radius length">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass*(3*radius*radius+length*length)/12}" ixy="0.0" ixz="0.0"
+               iyy="${mass*(3*radius*radius+length*length)/12}" iyz="0.0"
+               izz="${mass*radius*radius/2}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- 轮子专用：圆柱轴已转到 y 方向，所以 iyy 是绕轴惯量 -->
+  <xacro:macro name="wheel_inertial" params="mass radius width">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${mass*(3*radius*radius+width*width)/12}" ixy="0.0" ixz="0.0"
+               iyy="${mass*radius*radius/2}" iyz="0.0"
+               izz="${mass*(3*radius*radius+width*width)/12}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="sphere_inertial" params="mass radius">
+    <inertial>
+      <mass value="${mass}"/>
+      <inertia ixx="${2*mass*radius*radius/5}" ixy="0.0" ixz="0.0"
+               iyy="${2*mass*radius*radius/5}" iyz="0.0"
+               izz="${2*mass*radius*radius/5}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ==================== 地面投影坐标系 ==================== -->
+  <link name="base_footprint"/>
+
+  <!-- ==================== 车体 ==================== -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${base_len} ${base_wid} ${base_hgt}"/>
+      </geometry>
+      <material name="body_grey">
+        <color rgba="0.65 0.66 0.70 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${base_len} ${base_wid} ${base_hgt}"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertial mass="8.0" x="${base_len}" y="${base_wid}" z="${base_hgt}"/>
+  </link>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${base_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ==================== 驱动轮（左右对称，用宏生成） ==================== -->
+  <xacro:macro name="drive_wheel" params="prefix y">
+    <link name="${prefix}_wheel_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${PI/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_r}" length="${wheel_w}"/>
+        </geometry>
+        <material name="wheel_black">
+          <color rgba="0.12 0.12 0.14 1.0"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${PI/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_r}" length="${wheel_w}"/>
+        </geometry>
+      </collision>
+      <xacro:wheel_inertial mass="0.6" radius="${wheel_r}" width="${wheel_w}"/>
+    </link>
+
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0 ${y} ${wheel_z}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:drive_wheel prefix="left"  y="${wheel_y}"/>
+  <xacro:drive_wheel prefix="right" y="${-wheel_y}"/>
+
+  <!-- ==================== 万向轮（后） ==================== -->
+  <link name="caster_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="${caster_r}"/>
+      </geometry>
+      <material name="caster_black">
+        <color rgba="0.20 0.20 0.22 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="${caster_r}"/>
+      </geometry>
+    </collision>
+    <xacro:sphere_inertial mass="0.2" radius="${caster_r}"/>
+  </link>
+
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="caster_link"/>
+    <origin xyz="${caster_x} 0 ${caster_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ==================== 万向轮（前） ==================== -->
+  <link name="caster_front_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="${caster_r}"/>
+      </geometry>
+      <material name="caster_black">
+        <color rgba="0.20 0.20 0.22 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="${caster_r}"/>
+      </geometry>
+    </collision>
+    <xacro:sphere_inertial mass="0.2" radius="${caster_r}"/>
+  </link>
+
+  <joint name="caster_front_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="caster_front_link"/>
+    <origin xyz="${caster_front_x} 0 ${caster_front_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 前万向轮的两项接触设置，缺一不可：
+       1) mu=0     —— 与后轮一致，否则就是一块刹车片，转向被拖住
+       2) kp/kd    —— 调软接触。默认 kp=1e12 是绝对刚体，球这一侧
+                      的接触力会以高频来回跳，把振荡传给车轮 -->
+  <gazebo reference="caster_front_link">
+    <material>Gazebo/Black</material>
+    <mu1>0.0</mu1>
+    <mu2>0.0</mu2>
+    <kp>1000000.0</kp>
+    <kd>100.0</kd>
+  </gazebo>
+
+  <!-- ==================== 2D 激光雷达 ==================== -->
+  <!-- 注意：这里绝对不能再加 <collision>，否则激光会打到自己的碰撞体，导致全是 -.inf -->
+  <link name="laser_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.04" length="0.05"/>
+      </geometry>
+      <material name="laser_dark">
+        <color rgba="0.15 0.16 0.22 1.0"/>
+      </material>
+    </visual>
+    <xacro:cylinder_inertial mass="0.1" radius="0.04" length="0.05"/>
+  </link>
+
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_link"/>
+    <origin xyz="0 0 ${lidar_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ==================== IMU ==================== -->
+  <link name="imu_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.03 0.03 0.01"/>
+      </geometry>
+      <material name="imu_blue">
+        <color rgba="0.10 0.35 0.80 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.03 0.03 0.01"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertial mass="0.05" x="0.03" y="0.03" z="0.01"/>
+  </link>
+
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="-0.05 0 0.065" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ==================== 前置相机 ==================== -->
+  <link name="camera_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.03 0.10 0.03"/>
+      </geometry>
+      <material name="cam_black">
+        <color rgba="0.10 0.10 0.10 1.0"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.03 0.10 0.03"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertial mass="0.08" x="0.03" y="0.10" z="0.03"/>
+  </link>
+
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="${cam_x} 0 ${cam_z}" rpy="0 0 0"/>
+  </joint>
+
+</robot>

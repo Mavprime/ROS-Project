@@ -1,0 +1,21 @@
+[gzserver-1] [INFO] [1797690528.488258722] [joint_group_effort_controller]: Controller state will be published at 50.00 Hz.
+[gzserver-1] [INFO] [1797690528.491691382] [joint_group_effort_controller]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [spawner-6]: process has finished cleanly [pid 22555]
+[INFO] [activate.py-7]: process started with pid [22737]
+[activate.py-7] [INFO] [1797690529.499809376] [activate_go2]: Go2 controllers active
+[INFO] [activate.py-7]: process has finished cleanly [pid 22737]
+[92mjoint_states_controller      [0m joint_state_broadcaster/JointStateBroadcaster          [92mactive[0m
+[92mjoint_group_effort_controller[0m joint_trajectory_controller/JointTrajectoryController  [92mactive[0m
+0.011279 -0.572054 0.210517 -0.028815 -0.021178 -1.46278
+scan laser_link 720 720
+settle 2.1 xyz,yaw truth -0.0005 0.0082 0.2372 -1.5698 estimate -0.0006 0.0105 0.0 -1.5696 contacts [True, True, True, True]
+stand 3.6 xyz,yaw truth 0.0001 0.0079 0.2372 -1.5688 estimate 0.0008 0.0102 0.0 -1.569 contacts [True, True, True, True]
+walk 7.7 xyz,yaw truth 0.0023 -0.6298 0.2092 -1.5251 estimate 0.0026 -0.6116 0.0 -1.5215 contacts [True, False, False, True]
+stop 9.8 xyz,yaw truth 0.0084 -0.6489 0.2153 -1.5061 estimate 0.0103 -0.6333 0.0 -1.506 contacts [True, True, True, True]
+turn 12.8 xyz,yaw truth -0.0617 -0.5547 0.2046 -0.5779 estimate -0.0617 -0.5412 0.0 -0.5803 contacts [False, True, True, False]
+halt 14.8 xyz,yaw truth -0.0547 -0.5604 0.2156 -0.5526 estimate -0.0537 -0.5463 0.0 -0.5525 contacts [True, True, True, True]
+hold 16.8 xyz,yaw truth -0.0536 -0.5619 0.2156 -0.553 estimate -0.053 -0.5489 0.0 -0.553 contacts [True, True, True, True]
+base_footprint geometry_msgs.msg.Transform(translation=geometry_msgs.msg.Vector3(x=-0.05295481236801552, y=-0.5488992500018398, z=0.0), rotation=geometry_msgs.msg.Quaternion(x=0.0, y=0.0, z=-0.2729998423524413, w=0.9620140778988331))
+base_link geometry_msgs.msg.Transform(translation=geometry_msgs.msg.Vector3(x=-0.05295481236801552, y=-0.5488992500018398, z=0.22822516976483762), rotation=geometry_msgs.msg.Quaternion(x=-0.0006503716958197091, y=-0.0034215787226044864, z=-0.2729971572449294, w=0.9620085352801656))
+laser_link geometry_msgs.msg.Transform(translation=geometry_msgs.msg.Vector3(x=-0.055944289146736007, y=-0.5474018953902776, z=0.7082135247879119), rotation=geometry_msgs.msg.Quaternion(x=-0.0006503716958197091, y=-0.0034215787226044864, z=-0.2729971572449294, w=0.9620085352801656))
+-0.053162 -0.561593 0.215889 -0.000949 -0.007696 -0.552621

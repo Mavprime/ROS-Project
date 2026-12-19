@@ -1,0 +1,101 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Cartesian arm. The carriage origin is the grasp centre, in metres. -->
+  <xacro:macro name="slide" params="name parent xyz axis low high mass centre size">
+    <joint name="${name}_joint" type="prismatic">
+      <parent link="${parent}"/>
+      <child link="${name}"/>
+      <origin xyz="${xyz}"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${low}" upper="${high}" effort="25" velocity="0.35"/>
+      <dynamics damping="0.5"/>
+    </joint>
+    <link name="${name}">
+      <inertial>
+        <origin xyz="${centre}"/>
+        <mass value="${mass}"/>
+        <xacro:property name="dims" value="${[float(v) for v in size.split()]}"/>
+        <inertia ixx="${mass*(dims[1]**2+dims[2]**2)/12}" ixy="0" ixz="0"
+                 iyy="${mass*(dims[0]**2+dims[2]**2)/12}" iyz="0"
+                 izz="${mass*(dims[0]**2+dims[1]**2)/12}"/>
+      </inertial>
+      <visual>
+        <origin xyz="${centre}"/>
+        <geometry><box size="${size}"/></geometry>
+      </visual>
+      <collision>
+        <origin xyz="${centre}"/>
+        <geometry><box size="${size}"/></geometry>
+      </collision>
+    </link>
+    <gazebo reference="${name}"><material>Gazebo/Orange</material></gazebo>
+  </xacro:macro>
+
+  <xacro:slide name="reach" parent="trunk" xyz="0.40 0 0.09" axis="1 0 0"
+               low="0" high="0.63" mass="0.09" centre="-0.42 0 0" size="0.84 0.038 0.024"/>
+  <xacro:slide name="cross" parent="reach" xyz="0 0 0.03" axis="0 1 0"
+               low="-0.12" high="0.12" mass="0.04" centre="0 0 0" size="0.045 0.275 0.036"/>
+  <xacro:slide name="lift" parent="cross" xyz="0 0 -0.08" axis="0 0 1"
+               low="-0.27" high="0.04" mass="0.04" centre="0 0 0.22" size="0.018 0.018 0.32"/>
+
+  <xacro:macro name="end_stop" params="x">
+    <visual>
+      <origin xyz="${x} 0 -0.04"/>
+      <geometry><box size="0.006 0.098 0.095"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="${x} 0 -0.04"/>
+      <geometry><box size="0.006 0.098 0.095"/></geometry>
+    </collision>
+  </xacro:macro>
+  <joint name="palm_joint" type="fixed">
+    <parent link="lift"/><child link="palm"/><origin xyz="0 0 0.065"/>
+  </joint>
+  <link name="palm">
+    <xacro:end_stop x="0.066"/>
+    <xacro:end_stop x="-0.066"/>
+    <visual><geometry><box size="0.138 0.20 0.012"/></geometry></visual>
+    <collision><geometry><box size="0.138 0.20 0.012"/></geometry></collision>
+    <inertial>
+      <mass value="0.02"/>
+      <inertia ixx="0.000067" ixy="0" ixz="0" iyy="0.000032" iyz="0" izz="0.000099"/>
+    </inertial>
+  </link>
+
+  <!-- The hooked lower edges support the sphere under gravity. -->
+  <xacro:macro name="jaw" params="name side">
+    <xacro:slide name="${name}" parent="palm" xyz="0 ${side*0.092} -0.065"
+                 axis="0 ${-side} 0" low="0" high="0.045"
+                 mass="0.018" centre="0 0 0.014" size="0.135 0.008 0.098"/>
+    <joint name="${name}_lip_joint" type="fixed">
+      <parent link="${name}"/><child link="${name}_lip"/>
+      <origin xyz="0 ${-side*0.015} -0.035"/>
+    </joint>
+    <link name="${name}_lip">
+      <visual><geometry><box size="0.135 0.036 0.006"/></geometry></visual>
+      <collision><geometry><box size="0.135 0.036 0.006"/></geometry></collision>
+      <inertial>
+        <mass value="0.008"/>
+        <inertia ixx="0.000001" ixy="0" ixz="0" iyy="0.000012" iyz="0" izz="0.000013"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+  <xacro:jaw name="left_jaw" side="1"/>
+  <xacro:jaw name="right_jaw" side="-1"/>
+
+  <xacro:macro name="axis_control" params="name">
+    <joint name="${name}_joint">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+  <ros2_control name="arm" type="system">
+    <hardware><plugin>gazebo_ros2_control/GazeboSystem</plugin></hardware>
+    <xacro:axis_control name="reach"/>
+    <xacro:axis_control name="cross"/>
+    <xacro:axis_control name="lift"/>
+    <xacro:axis_control name="left_jaw"/>
+    <xacro:axis_control name="right_jaw"/>
+  </ros2_control>
+</robot>

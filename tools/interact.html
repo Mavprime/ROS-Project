@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Go2 interaction</title>
+<style>
+body{margin:5vh auto;max-width:720px;font:18px/1.5 system-ui;background:#11202c;color:white}
+button{background:#9af3da;padding:12px;border:none;font:inherit;border-radius:5px}
+video{display:block;max-width:100%;transform:scaleX(-1)}
+output{display:block;margin:18px 0;color:#9af3da}
+</style>
+<h1>Go2 · Local controls</h1>
+<p>From a fresh start, say “Please pick up the red ball” or “Please bring the red ball closer and put it down” with arm and heading 0.25, or “Guide me through the maze” with navigation and the default heading.</p>
+<p>Lower your hand to crouch, raise it to stand, or wave side to side to advance briefly. Keep the palm visible. One action per capture.</p>
+<button id="speak">Speak for 5 seconds</button> <button id="hand">Show gesture</button>
+<output id="statusText">Ready</output>
+<video muted autoplay playsinline></video>
+<script>
+const view=document.querySelector('video'), out=document.querySelector('output');
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function send(path,body){
+  const res=await fetch('/'+path,{method:'POST',headers:{'X-Go2':'1'},body});
+  const text=await res.text();
+  if(!res.ok) throw Error(text);
+  return text;
+}
+async function capture(voice){
+  speak.disabled=hand.disabled=true;
+  let stream,ac;
+  try{
+    if(voice) ac=new AudioContext({sampleRate:16000});
+    stream=await navigator.mediaDevices.getUserMedia(voice?{audio:true}:{video:true});
+    if(voice){
+      await ac.resume();
+      const mic=ac.createMediaStreamSource(stream),rec=ac.createScriptProcessor(2048,1,1), chunks=[];
+      rec.onaudioprocess=e=>chunks.push(Int16Array.from(e.inputBuffer.getChannelData(0),v=>32767*Math.max(-1,Math.min(v,1))));
+      mic.connect(rec); rec.connect(ac.destination);
+      out.value='Listening…';
+      await wait(5000);
+      rec.disconnect(); mic.disconnect();
+      stream.getTracks().forEach(t=>t.stop());
+      out.value='Processing task…';
+      out.value=await send('voice',new Blob(chunks));
+    }else{
+      view.srcObject=stream;await view.play();
+      const c=document.createElement('canvas');c.width=640;c.height=640*view.videoHeight/view.videoWidth;
+      const until=Date.now()+10000;
+      out.value='Show one gesture…';
+      while(Date.now()<until){
+        c.getContext('2d').drawImage(view,0,0,c.width,c.height);
+        const reply=await send('hand',await new Promise(r=>c.toBlob(r,'image/jpeg',.95)));
+        out.value=reply;
+        if(reply.includes('/'))return;
+        await wait(85);
+      }
+      out.value='No gesture detected';
+    }
+  }catch(e){out.value=e.message}
+  finally{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    if(ac)await ac.close();
+    speak.disabled=hand.disabled=false;
+  }
+}
+speak.onclick=()=>capture(true);hand.onclick=()=>capture(false);
+</script>

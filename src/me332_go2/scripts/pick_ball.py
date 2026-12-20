@@ -17,6 +17,7 @@ JOINTS = ['reach_joint', 'cross_joint', 'lift_joint', 'left_jaw_joint', 'right_j
 class PickBall(Node):
     def __init__(self):
         super().__init__('pick_ball')
+        self.bring_closer = self.declare_parameter('bring_closer', False).value
         self.pose = self.feedback = self.imu = None
         self.create_subscription(Odometry, 'odom', self.receive_pose, 5)
         self.create_subscription(JointState, 'joint_states', self.receive_joints, qos_profile_sensor_data)
@@ -88,6 +89,16 @@ class PickBall(Node):
         self.move('lower', [reach, cross, drop, 0., 0.], 2.0)
         self.move('close', [reach, cross, drop, 0.036, 0.036], 1.0)
         self.move('lift', [reach, cross, -0.06, 0.036, 0.036], 2.0)
+        if self.bring_closer:
+            # Keep the load clear of the chassis and release just above the floor.
+            near = max(0.20, reach - 0.30)
+            self.move('carry', [near, cross, -0.06, 0.036, 0.036], 3.0)
+            self.move('place', [near, cross, drop - 0.005, 0.036, 0.036], 2.0)
+            self.move('open', [near, cross, drop - 0.005, 0., 0.], 0.9)
+            # Leave the open jaws beside the ball while lateral spin settles.
+            self.move('settle ball', [near, cross, drop - 0.005, 0., 0.], 2.5)
+            self.move('clear', [near, cross, 0., 0., 0.], 2.5)
+            self.move('retract', [0.0]*5, 2.3)
 
 
 if __name__ == '__main__':

@@ -46,6 +46,11 @@ def launch_course(context):
     if arm:
         controllers.append('arm_controller')
     world = get_package_share_path('robot_nav') / 'worlds/me332_final_project_classic.world'
+    gait = {}
+    if IfCondition(LaunchConfiguration('stairs')).evaluate(context):
+        world = get_package_share_path('me332_go2') / 'worlds/stairs.world'
+        gait = {'gait.swing_height': 0.15, 'gait.nominal_height': 0.29,
+                'gait.stance_duration': 0.62, 'gait.com_x_translation': 0.025}
     config = get_package_share_path('go2_config') / 'config'
     clock = {'use_sim_time': True}
     spawner = Node(
@@ -79,7 +84,7 @@ def launch_course(context):
                  'publish_joint_control': True,
                  'joint_controller_topic': 'joint_group_effort_controller/joint_trajectory',
              }, str(config / 'joints/joints.yaml'), str(config / 'links/links.yaml'),
-                 str(config / 'gait/gait.yaml')],
+                 str(config / 'gait/gait.yaml'), gait],
              remappings=[('cmd_vel/smooth', 'cmd_vel')]),
         Node(package='me332_go2', executable='leg_odometry.py',
              parameters=[clock, {'laser_height': laser_height}]),
@@ -91,6 +96,7 @@ def launch_course(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('stairs', default_value='false'),
         DeclareLaunchArgument('gui', default_value='false'),
         DeclareLaunchArgument('arm', default_value='false'),
         DeclareLaunchArgument('heading', default_value='-1.57079633'),

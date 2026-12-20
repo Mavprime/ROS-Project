@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.8)
 project(me332_go2)
 find_package(ament_cmake REQUIRED)
-install(DIRECTORY launch urdf config DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/pick_ball.py scripts/activate.py scripts/leg_odometry.py DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch urdf config worlds DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/maze.py scripts/pick_ball.py scripts/activate.py scripts/leg_odometry.py DESTINATION lib/${PROJECT_NAME})
 ament_package()

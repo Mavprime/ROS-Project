@@ -52,7 +52,18 @@ def speech_model():
     return vosk.Model(str(DATA / 'vosk-model-small-en-us-0.15'))
 
 
-def voice(pcm):
+def scara_intent(text):
+    words = set(text.split())
+    if words & {"not", "don't", "never", "stop", "yellow", "stairs", "staircase"}:
+        return None
+    if not words & {'get', 'fetch', 'grasp', 'lift', 'pick', 'grab', 'move', 'carry', 'bring'}:
+        return None
+    names = {'red': {'ball', 'sphere'}, 'green': {'cylinder'}, 'blue': {'cube', 'block'}}
+    matches = [color for color, shapes in names.items() if color in words or words & shapes]
+    return 'scara_' + matches[0] if len(matches) == 1 else None
+
+
+def voice(pcm, scara=False):
     import vosk
     recognizer = vosk.KaldiRecognizer(speech_model(), 16000)
     parts = []
@@ -61,7 +72,7 @@ def voice(pcm):
             parts.append(json.loads(recognizer.Result())['text'])
     parts.append(json.loads(recognizer.FinalResult())['text'])
     text = ' '.join(parts).strip()
-    return text, intent(text)
+    return text, scara_intent(text) if scara else intent(text)
 
 
 class Gestures:
@@ -99,9 +110,15 @@ class Gestures:
         return 'Tracking', None
 
 
+TASKS = ('mission', 'pick', 'bring', 'maze', 'scara_red', 'scara_green', 'scara_blue')
+
+
 def execute(action, report=None):
-    if action in ('mission', 'pick', 'bring', 'maze'):
-        if action == 'mission':
+    if action in TASKS:
+        if action.startswith('scara_'):
+            args = ['scara.py', '--ros-args', '-p', 'use_sim_time:=true',
+                    '-p', 'target:=' + action.removeprefix('scara_')]
+        elif action == 'mission':
             args = ['transfer.py', '--ros-args', '-p', 'use_sim_time:=true', '-p', 'target:=mission']
         elif action == 'maze':
             args = ['maze.py']
@@ -164,7 +181,7 @@ def dispatch(result, dry):
     return f'{label} / {action or "no action"}'
 
 
-def serve(dry):
+def serve(dry, scara=False):
     import cv2
     import numpy as np
     gestures = Gestures()
@@ -223,7 +240,7 @@ def serve(dry):
             try:
                 if self.path == '/voice':
                     gestures.points.clear()
-                    result = voice(data)
+                    result = voice(data, scara)
                 elif self.path == '/hand':
                     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
                     result = gestures.frame(img, time.monotonic())
@@ -232,7 +249,7 @@ def serve(dry):
                 else:
                     return self.reply(404, 'Unknown input')
                 label, action = result
-                if not dry and action in ('mission', 'pick', 'bring', 'maze'):
+                if not dry and action in TASKS:
                     status = f'{label} / Checking {action} setup…'
                     worker = threading.Thread(target=run_task, args=result)
                     worker.start()
@@ -254,12 +271,13 @@ def main():
     source.add_argument('--wav')
     source.add_argument('--video')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--scara', action='store_true', help='Use the three-object SCARA scene')
     args = parser.parse_args()
     if args.wav:
         with wave.open(args.wav) as f:
             if (f.getnchannels(), f.getsampwidth(), f.getframerate()) != (1, 2, 16000):
                 parser.error('Use 16 kHz mono PCM16')
-            result = voice(f.readframes(f.getnframes()))
+            result = voice(f.readframes(f.getnframes()), args.scara)
     elif args.video:
         import cv2
         reader = cv2.VideoCapture(args.video)
@@ -276,7 +294,7 @@ def main():
                     print(f'Frame {i}')
                     break
     else:
-        return serve(args.dry_run)
+        return serve(args.dry_run, args.scara)
     dispatch(result, args.dry_run)
     if not result[1]:
         raise SystemExit(1)

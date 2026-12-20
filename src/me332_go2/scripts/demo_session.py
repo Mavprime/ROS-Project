@@ -19,6 +19,7 @@ def require_mode(node, expected):
         raise RuntimeError('No ready Go2. Source tools/go2-env.bash and wait for Go2 controllers active.')
     mode, _, hold = modes[-1].partition('/')
     options = {
+        'scara': 'scara:=true',
         'mission': 'mission:=true', 'course': 'arm:=true navigation:=true',
         'red': 'arm:=true heading:=0.25 tray:=true',
         'green': 'arm:=true heading:=1.26 fixture:=green',

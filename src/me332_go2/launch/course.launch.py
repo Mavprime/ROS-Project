@@ -18,9 +18,35 @@ from launch_ros.actions import Node
 import xacro
 
 
-def description(arm, fixture):
+def scara_visuals(robot):
+    """Replace primitive visuals only, after applying the fixture dimensions."""
+    folder = get_package_share_path('me332_go2') / 'scara_meshes'
+    parts = {name: name for name in ('shoulder', 'elbow', 'quill', 'lift', 'palm')}
+    if robot.find("link[@name='extension']") is not None:
+        parts.update(elbow='sleeve', extension='extension', quill='long_quill',
+                     yaw_mount='yaw_mount', pitch='pitch', lift='flange')
+    for side in ('left_jaw', 'right_jaw'):
+        parts[side] = 'finger'
+        parts[side + '_lip'] = 'shoe'
+    for name, mesh in parts.items():
+        link = robot.find(f"link[@name='{name}']")
+        for visual in link.findall('visual'):
+            link.remove(visual)
+        geometry = ET.SubElement(ET.SubElement(link, 'visual'), 'geometry')
+        ET.SubElement(geometry, 'mesh', filename=(folder / (mesh + '.dae')).as_uri())
+        # Let Gazebo render each embedded finish instead of tinting the whole link.
+        for extension in robot.findall(f"gazebo[@reference='{name}']"):
+            for material in extension.findall('material'):
+                extension.remove(material)
+            if not len(extension):
+                robot.remove(extension)
+
+
+def description(arm, fixture, scara=False, seven=False):
     source = get_package_share_path('me332_go2') / 'urdf/course.xacro'
-    robot = ET.fromstring(xacro.process_file(str(source), mappings={"arm": str(arm).lower()}).toxml())
+    robot = ET.fromstring(xacro.process_file(str(source), mappings={
+        "arm": str(arm).lower(), "scara": str(scara).lower(),
+        "seven": str(seven).lower()}).toxml())
     # Use one GazeboSystem for all legs so hold_joints is declared once.
     system, *others = robot.findall('ros2_control')
     system.set('name', 'go2')
@@ -39,13 +65,15 @@ def description(arm, fixture):
         value.text = str(stance[kind])
     # Keep the reference stream separate from the estimator.
     robot.find(".//plugin[@name='p3d_base_controller']/gaussian_noise").text = '0'
-    if arm and fixture != 'none':
+    if arm and (fixture != 'none' or scara):
         # Lower the supporting shelves for the flat bottoms. A diagonally
         # approached 90 mm cube needs clearance for its 127 mm diagonal.
         cube = fixture == 'blue'
         for side, sign in (('left_jaw', 1), ('right_jaw', -1)):
             lip = robot.find("joint[@name='%s_lip_joint']/origin" % side)
             lip.set('xyz', f'0 {-sign*.015} -0.062')
+            if scara:
+                robot.find("joint[@name='%s_joint']/limit" % side).set('lower', '-0.019')
             if cube:
                 robot.find("joint[@name='%s_joint']/origin" % side).set(
                     'xyz', f'0 {sign*.107} -0.065')
@@ -53,16 +81,21 @@ def description(arm, fixture):
             for part in ('visual','collision'):
                 jaw.find(part+'/origin').set('xyz','0 0 0')
                 jaw.find(part+'/geometry/box').set('size','0.135 0.008 0.124')
-        if cube:
+        if cube or scara:
             palm = robot.find("link[@name='palm']")
             for part in list(palm):
                 if part.tag in ('collision','visual') and part.find('origin') is not None:
                     x = float(part.find('origin').get('xyz').split()[0])
                     part.find('origin').set('xyz',f'{.080 if x>0 else -.080} 0 -0.04')
+    if scara:
+        scara_visuals(robot)
     if arm:
         control = robot.find(".//plugin[@name='gazebo_ros2_control']")
+        config = 'scara.yaml' if scara else 'arm.yaml'
+        if seven:
+            config = 'scara_seven.yaml'
         ET.SubElement(control, 'parameters').text = str(
-            get_package_share_path('me332_go2') / 'config/arm.yaml')
+            get_package_share_path('me332_go2') / 'config' / config)
     laser = robot.find("joint[@name='laser_joint']/origin")
     return ET.tostring(robot, encoding='unicode'), float(laser.get('xyz').split()[2])
 
@@ -80,7 +113,14 @@ def launch_course(context):
     fixture = LaunchConfiguration('fixture').perform(context)
     heading = float(LaunchConfiguration('heading').perform(context))
     navigation = IfCondition(LaunchConfiguration('navigation')).evaluate(context)
-    if mission:
+    seven = IfCondition(LaunchConfiguration('seven')).evaluate(context)
+    scara = seven or IfCondition(LaunchConfiguration('scara')).evaluate(context)
+    if scara:
+        if crawl or navigation or fixture != 'none' or IfCondition(LaunchConfiguration('stairs')).evaluate(context):
+            raise ValueError('scara:=true is a standalone three-object workcell')
+        arm = True
+        mode = 'scara'
+    elif mission:
         mode = 'mission'
     elif crawl:
         mode = 'crawl'
@@ -94,16 +134,24 @@ def launch_course(context):
         mode = 'course'
     if navigation and mode != 'course':
         raise ValueError('Use navigation:=true with the default course heading and world.')
-    model, laser_height = description(arm, fixture)
+    model, laser_height = description(arm, fixture, scara, seven)
     controllers = ['joint_states_controller', 'joint_group_effort_controller']
     if arm:
         controllers.append('arm_controller')
     world = get_package_share_path('robot_nav') / 'worlds/me332_final_project_classic.world'
-    if fixture != 'none':
+    if scara or fixture != 'none':
         if crawl or IfCondition(LaunchConfiguration('stairs')).evaluate(context) or not arm:
             raise ValueError('Use fixture with arm:=true in the official course only')
         layout = ET.parse(world)
-        name = {'green':'target_green_cyl','blue':'target_blue_cube'}[fixture]
+        if seven:
+            # Resolve the extra wrist constraints and the light payload contacts
+            # together. Use conservative relaxation for the long serial chain.
+            ode = ET.SubElement(layout.find('world/physics'), 'ode')
+            solver = ET.SubElement(ode, 'solver')
+            ET.SubElement(solver, 'type').text = 'quick'
+            ET.SubElement(solver, 'iters').text = '160'
+            ET.SubElement(solver, 'sor').text = '1.0'
+        name = 'target_green_cyl' if scara else {'green':'target_green_cyl','blue':'target_blue_cube'}[fixture]
         pose = layout.find(f"world/model[@name='{name}']/pose")
         xyz = pose.text.split()
         xyz[2] = '0.090'
@@ -117,6 +165,20 @@ def launch_course(context):
               <visual name="base"><geometry><cylinder><radius>0.014</radius><length>0.045</length></cylinder></geometry></visual>
             </link>
           </model>'''))
+        if scara:
+            from copy import deepcopy
+            # Frame the folded elbow and all three pickup points in the demo.
+            layout.find('world/gui/camera/pose').text = '-0.36 0.21 2.75 0 1.244 0'
+            stand = deepcopy(layout.find("world/model[@name='pickup_stand']"))
+            stand.set('name', 'cube_stand')
+            block = layout.find("world/model[@name='target_blue_cube']/pose")
+            stand.find('.//collision/geometry/cylinder/radius').text = '0.012'
+            stand.find('.//visual/geometry/cylinder/radius').text = '0.012'
+            coords = block.text.split()
+            coords[2] = '0.090'
+            block.text = ' '.join(coords)
+            stand.find('pose').text = f'{coords[0]} {coords[1]} 0.0225 0 0 0'
+            layout.find('world').append(stand)
         folder = TemporaryDirectory(prefix="me332-fixture-")
         atexit.register(folder.cleanup)
         world = Path(folder.name) / f'{fixture}.world'
@@ -135,7 +197,7 @@ def launch_course(context):
     spawn = Node(package='gazebo_ros', executable='spawn_entity.py', output='screen',
              arguments=['-entity', 'go2', '-topic', 'robot_description',
                         '-x', '-0.06' if mission else '0', '-y', '0.55' if mission else '0',
-                        '-z', '0.27', '-Y', '0.0' if crawl else LaunchConfiguration('heading')])
+                        '-z', '0.27', '-Y', '0.25' if scara else ('0.0' if crawl else LaunchConfiguration('heading'))])
 
     def after_spawn(event, context):
         if context.is_shutdown:
@@ -165,7 +227,7 @@ def launch_course(context):
                             '--params-file', str(get_package_share_path('me332_go2') / 'urdf/clock.yaml')], output='screen'),
         ExecuteProcess(cmd=['gzclient'], condition=IfCondition(LaunchConfiguration('gui'))),
         Node(package='gazebo_ros', executable='spawn_entity.py', output='screen',
-             condition=None if mission else IfCondition(LaunchConfiguration('tray')),
+             condition=None if mission or scara else IfCondition(LaunchConfiguration('tray')),
              arguments=['-entity', 'receiving_frame', '-file',
                         str(get_package_share_path('me332_go2') / 'worlds/receiver.sdf'),
                         '-x', '4.75' if mission else '0.655', '-y', '0.55' if mission else '0.22',
@@ -195,6 +257,8 @@ def launch_course(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('navigation', default_value='false'),
+        DeclareLaunchArgument('scara', default_value='false'),
+        DeclareLaunchArgument('seven', default_value='false', description='SCARA with telescopic reach and three-axis wrist'),
         DeclareLaunchArgument('mission', default_value='false'),
         DeclareLaunchArgument('tray', default_value='false'),
         DeclareLaunchArgument('fixture', default_value='none', choices=['none','green','blue']),

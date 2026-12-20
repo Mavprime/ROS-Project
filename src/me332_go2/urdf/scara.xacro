@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Horizontal two-link mechanism. Joint zeros fold the arm in front of the trunk. -->
+  <xacro:macro name="yaw_axis" params="name parent xyz offset lower upper">
+    <joint name="${name}_joint" type="revolute">
+      <parent link="${parent}"/><child link="${name}"/>
+      <origin xyz="${xyz}" rpy="0 0 ${offset}"/><axis xyz="0 0 1"/>
+      <limit lower="${lower}" upper="${upper}" effort="16" velocity="1.4"/>
+      <dynamics damping="0.12"/>
+    </joint>
+  </xacro:macro>
+  <xacro:macro name="beam" params="name parent xyz offset lower upper color">
+    <xacro:yaw_axis name="${name}" parent="${parent}" xyz="${xyz}" offset="${offset}" lower="${lower}" upper="${upper}"/>
+    <link name="${name}">
+      <inertial>
+        <origin xyz="0.266 0 0"/><mass value="0.105"/>
+        <inertia ixx="0.000045" ixy="0" ixz="0" iyy="0.0046" iyz="0" izz="0.0046"/>
+      </inertial>
+      <visual><origin xyz="0.31 0 0"/><geometry><box size="0.62 0.052 0.036"/></geometry></visual>
+      <collision><origin xyz="0.31 0 0"/><geometry><box size="0.62 0.052 0.036"/></geometry></collision>
+      <visual><origin xyz="0 0 -0.01"/><geometry><cylinder radius="0.046" length="0.084"/></geometry></visual>
+      <collision><origin xyz="0 0 -0.01"/><geometry><cylinder radius="0.046" length="0.084"/></geometry></collision>
+      <visual><origin xyz="0.62 0 0"/><geometry><cylinder radius="0.042" length="0.042"/></geometry></visual>
+    </link>
+    <gazebo reference="${name}"><material>${color}</material></gazebo>
+  </xacro:macro>
+  <xacro:beam name="shoulder" parent="trunk" xyz="0.105 0 0.114" offset="-1.3"
+              lower="-1.35" upper="2.8" color="Gazebo/Orange"/>
+  <xacro:beam name="elbow" parent="shoulder" xyz="0.62 0 0.066" offset="2.6"
+              lower="-2.48" upper="0.29" color="Gazebo/DarkGrey"/>
+  <xacro:if value="$(arg seven)">
+    <xacro:include filename="$(find me332_go2)/urdf/scara_wrist.xacro"/>
+  </xacro:if>
+  <xacro:unless value="$(arg seven)">
+  <xacro:slide name="quill" parent="elbow" xyz="0.62 0 -0.14" axis="0 0 1"
+               low="-0.28" high="0.06" mass="0.045" centre="0 0 0.226" size="0.026 0.026 0.33"/>
+  <joint name="wrist_joint" type="revolute">
+    <parent link="quill"/><child link="lift"/>
+    <origin rpy="0 0 -1.3"/><axis xyz="0 0 1"/>
+    <limit lower="-3.1" upper="3.1" effort="5" velocity="1.5"/>
+    <dynamics damping="0.08"/>
+  </joint>
+  <link name="lift">
+    <inertial><origin xyz="0 0 0.084"/><mass value="0.022"/>
+      <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.000015"/>
+    </inertial>
+    <visual><origin xyz="0 0 0.084"/><geometry><cylinder radius="0.035" length="0.04"/></geometry></visual>
+    <collision><origin xyz="0 0 0.084"/><geometry><cylinder radius="0.035" length="0.04"/></geometry></collision>
+  </link>
+  <gazebo reference="lift"><material>Gazebo/Black</material></gazebo>
+  </xacro:unless>
+</robot>

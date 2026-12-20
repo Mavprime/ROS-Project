@@ -36,16 +36,20 @@ class PickBall(Node):
         if all(name in joints for name in JOINTS):
             self.feedback = [joints[name] for name in JOINTS]
 
-    def move(self, label, target, duration):
+    def move(self, label, target, duration, *, smooth=False):
         initial = self.feedback
+        interval_ns = 4_000_000 if smooth else 10_000_000
         start = self.get_clock().now()
         deadline = monotonic() + 20
         while monotonic() < deadline:
             elapsed = (self.get_clock().now() - start).nanoseconds * 1e-9
             fraction = min(1.0, elapsed / duration)
+            if smooth:
+                # Smoothstep gives zero commanded velocity at both ends.
+                fraction = fraction * fraction * (3 - 2*fraction)
             command = [a + fraction * (b-a) for a, b in zip(initial, target)]
             self.commands.publish(Float64MultiArray(data=command))
-            until = self.get_clock().now().nanoseconds + 10_000_000
+            until = self.get_clock().now().nanoseconds + interval_ns
             while self.get_clock().now().nanoseconds < until and monotonic() < deadline:
                 rclpy.spin_once(self, timeout_sec=0.05)
             if elapsed > duration + 0.25:

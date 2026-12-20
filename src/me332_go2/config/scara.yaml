@@ -1,0 +1,8 @@
+controller_manager:
+  ros__parameters:
+    arm_controller:
+      type: position_controllers/JointGroupPositionController
+arm_controller:
+  ros__parameters:
+    use_sim_time: true
+    joints: [shoulder_joint, elbow_joint, quill_joint, wrist_joint, left_jaw_joint, right_jaw_joint]

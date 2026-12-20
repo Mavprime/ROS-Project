@@ -31,12 +31,20 @@
     <gazebo reference="${name}"><material>Gazebo/Orange</material></gazebo>
   </xacro:macro>
 
+  <xacro:arg name="scara" default="false"/>
+  <xacro:arg name="seven" default="false"/>
+  <xacro:property name="seven_axis" value="$(arg seven)"/>
+  <xacro:if value="$(arg scara)">
+    <xacro:include filename="$(find me332_go2)/urdf/scara.xacro"/>
+  </xacro:if>
+  <xacro:unless value="$(arg scara)">
   <xacro:slide name="reach" parent="trunk" xyz="0.40 0 0.09" axis="1 0 0"
                low="0" high="0.63" mass="0.09" centre="-0.42 0 0" size="0.84 0.038 0.024"/>
   <xacro:slide name="cross" parent="reach" xyz="0 0 0.03" axis="0 1 0"
                low="-0.12" high="0.12" mass="0.04" centre="0 0 0" size="0.045 0.275 0.036"/>
   <xacro:slide name="lift" parent="cross" xyz="0 0 -0.08" axis="0 0 1"
                low="-0.27" high="0.04" mass="0.04" centre="0 0 0.22" size="0.018 0.018 0.32"/>
+  </xacro:unless>
 
   <xacro:macro name="end_stop" params="x">
     <visual>
@@ -49,7 +57,7 @@
     </collision>
   </xacro:macro>
   <joint name="palm_joint" type="fixed">
-    <parent link="lift"/><child link="palm"/><origin xyz="0 0 0.065"/>
+    <parent link="lift"/><child link="palm"/><origin xyz="0 0 ${-0.044 if seven_axis else 0.065}"/>
   </joint>
   <link name="palm">
     <xacro:end_stop x="0.066"/>
@@ -92,9 +100,24 @@
   </xacro:macro>
   <ros2_control name="arm" type="system">
     <hardware><plugin>gazebo_ros2_control/GazeboSystem</plugin></hardware>
-    <xacro:axis_control name="reach"/>
-    <xacro:axis_control name="cross"/>
-    <xacro:axis_control name="lift"/>
+    <xacro:if value="$(arg scara)">
+      <xacro:axis_control name="shoulder"/>
+      <xacro:axis_control name="elbow"/>
+      <xacro:if value="$(arg seven)">
+        <xacro:axis_control name="extension"/>
+      </xacro:if>
+      <xacro:axis_control name="quill"/>
+      <xacro:axis_control name="wrist"/>
+      <xacro:if value="$(arg seven)">
+        <xacro:axis_control name="pitch"/>
+        <xacro:axis_control name="roll"/>
+      </xacro:if>
+    </xacro:if>
+    <xacro:unless value="$(arg scara)">
+      <xacro:axis_control name="reach"/>
+      <xacro:axis_control name="cross"/>
+      <xacro:axis_control name="lift"/>
+    </xacro:unless>
     <xacro:axis_control name="left_jaw"/>
     <xacro:axis_control name="right_jaw"/>
   </ros2_control>

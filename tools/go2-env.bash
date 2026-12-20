@@ -17,7 +17,10 @@ source "$GAZEBO_INSTALL_PREFIX/share/gazebo/setup.sh"
 export GAZEBO_MODEL_DATABASE_URI=
 export GAZEBO_PLUGIN_PATH="$classic_ros/lib:$GAZEBO_PLUGIN_PATH"
 export SDF_PATH="$classic/usr/share/sdformat9"
-export ROS_DOMAIN_ID=182 ROS_LOCALHOST_ONLY=1 GAZEBO_MASTER_URI=http://127.0.0.1:11482
+# Isolate Fast DDS from stale shared-memory endpoints after interrupted WSL runs.
+# Use a domain below Linux's ephemeral port range and keep DDS local to WSL.
+export FASTRTPS_DEFAULT_PROFILES_FILE="$project/tools/go2-udp.xml"
+export ROS_DOMAIN_ID=82 ROS_LOCALHOST_ONLY=1 GAZEBO_MASTER_URI=http://127.0.0.1:11482
 export LIBGL_ALWAYS_SOFTWARE=1 PYTHONNOUSERSITE=1
 source "$overlay/install/local_setup.bash"
 if [[ -f "$project/install/local_setup.bash" ]]; then

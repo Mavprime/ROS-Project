@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import threading
 import wave
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +21,9 @@ def intent(text):
     words = set(text.split())
     if words & {"not", "don't", "never", "wrong", "blue", "green", "yellow", "stop"}:
         return None
+    if ('ball' in words and words & {'stairs', 'staircase', 'steps'}
+            and words & {'take', 'bring', 'pick', 'carry', 'deliver', 'move'}):
+        return 'mission'
     if words & {'stairs', 'staircase', 'steps', 'across', 'behind'}:
         return None
     closer = 'ball' in words and words & {'closer', 'nearer', 'here'} and words & {
@@ -95,13 +99,31 @@ class Gestures:
         return 'Tracking', None
 
 
-def execute(action):
-    if action in ('pick', 'bring', 'maze'):
-        args = ['maze.py'] if action == 'maze' else [
-            'pick_ball.py', '--ros-args', '-p', 'use_sim_time:=true']
-        if action == 'bring':
-            args.extend(['-p', 'bring_closer:=true'])
-        subprocess.run(['ros2', 'run', 'me332_go2', *args], check=True)
+def execute(action, report=None):
+    if action in ('mission', 'pick', 'bring', 'maze'):
+        if action == 'mission':
+            args = ['transfer.py', '--ros-args', '-p', 'use_sim_time:=true', '-p', 'target:=mission']
+        elif action == 'maze':
+            args = ['maze.py']
+        else:
+            args = ['pick_ball.py', '--ros-args', '-p', 'use_sim_time:=true']
+            if action == 'bring':
+                args.extend(['-p', 'bring_closer:=true'])
+        error = ''
+        with subprocess.Popen(['ros2', 'run', 'me332_go2', *args], text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
+            for line in child.stdout:
+                print(line, end='', flush=True)
+                if 'Error:' in line:
+                    error = line.strip()
+                if report and '[maze_mission]:' in line:
+                    report(line.split('[maze_mission]:')[-1].strip())
+                elif report and ' target=[' in line:
+                    report(line.split(' target=[')[0].split(']: ')[-1])
+                elif report and ' xyz=' in line:
+                    report('Crossing stairs, x = ' + line.split(' xyz=')[1].split(',')[0] + ' m')
+            if child.wait():
+                raise RuntimeError(error or f'{action} failed. Check the interaction terminal.')
         return
     import rclpy
     from geometry_msgs.msg import Pose, Twist
@@ -148,7 +170,32 @@ def serve(dry):
     gestures = Gestures()
     speech_model()
 
+    # Do not hold an HTTP request open for a multi-minute ROS action.
+    # The single HTTP thread serializes starts. A worker owns the running command.
+    worker = None
+    status = 'Ready'
+
+    def run_task(label, action):
+        nonlocal status
+
+        def progress(detail):
+            nonlocal status
+            status = f'{label} / {detail}'
+
+        try:
+            execute(action, progress)
+            progress('Command finished')
+        except Exception as exc:
+            progress(str(exc))
+
     class Handler(BaseHTTPRequestHandler):
+        def handle(self):
+            try:
+                super().handle()
+            except (BrokenPipeError, ConnectionResetError):
+                # Closing the recording tab must not retry the action or its reply.
+                pass
+
         def log_message(self, *args):
             pass
 
@@ -160,13 +207,18 @@ def serve(dry):
             self.wfile.write(msg.encode())
 
         def do_GET(self):
+            if self.path == '/status':
+                return self.reply(202 if worker and worker.is_alive() else 200, status)
             self.reply(200, (HERE / 'interact.html').read_text(), 'text/html; charset=utf-8')
 
         def do_POST(self):
+            nonlocal worker, status
             size = int(self.headers.get('Content-Length', 0))
             if (self.headers.get('Origin') != 'http://localhost:8765' or
                     self.headers.get('X-Go2') != '1' or not 0 < size <= 400000):
                 return self.reply(403, 'Use http://localhost:8765')
+            if worker and worker.is_alive():
+                return self.reply(409, status)
             data = self.rfile.read(size)
             try:
                 if self.path == '/voice':
@@ -179,10 +231,18 @@ def serve(dry):
                         return self.reply(200, result[0])
                 else:
                     return self.reply(404, 'Unknown input')
+                label, action = result
+                if not dry and action in ('mission', 'pick', 'bring', 'maze'):
+                    status = f'{label} / Checking {action} setup…'
+                    worker = threading.Thread(target=run_task, args=result)
+                    worker.start()
+                    return self.reply(202, status)
                 message = dispatch(result, dry)
-                self.reply(200, message)
+            except (BrokenPipeError, ConnectionResetError):
+                return
             except Exception as exc:
-                self.reply(500, str(exc))
+                return self.reply(500, str(exc))
+            self.reply(200, message)
 
     print('Open http://localhost:8765', flush=True)
     HTTPServer(('127.0.0.1', 8765), Handler).serve_forever()

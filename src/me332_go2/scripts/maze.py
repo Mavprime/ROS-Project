@@ -3,6 +3,9 @@
 from math import cos, pi, sin
 import time
 
+from demo_session import require_mode
+from lifecycle_msgs.srv import GetState
+from lifecycle_msgs.msg import State
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 import rclpy
@@ -39,11 +42,15 @@ if __name__ == '__main__':
     node = rclpy.create_node('maze_mission')
     client = ActionClient(node, NavigateToPose, 'navigate_to_pose')
     try:
-        if not client.wait_for_server(timeout_sec=45):
-            raise RuntimeError('Start navigation.launch.py first')
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            rclpy.spin_once(node, timeout_sec=0.1)
+        require_mode(node, 'course')
+        state = node.create_client(GetState, '/bt_navigator/get_state')
+        if not state.wait_for_service(timeout_sec=3):
+            raise RuntimeError('Nav2 is missing. Start ros2 launch me332_go2 navigation.launch.py')
+        future = state.call_async(GetState.Request())
+        rclpy.spin_until_future_complete(node, future, timeout_sec=4)
+        if (not future.done() or future.result().current_state.id != State.PRIMARY_STATE_ACTIVE
+                or not client.wait_for_server(timeout_sec=3)):
+            raise RuntimeError('Nav2 is not active. Wait for SLAM and check ros2 lifecycle get /bt_navigator')
         for point in ROUTE:
             navigate(node, client, *point)
             time.sleep(1)

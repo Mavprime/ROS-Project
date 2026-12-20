@@ -8,7 +8,7 @@ video{display:block;max-width:100%;transform:scaleX(-1)}
 output{display:block;margin:18px 0;color:#9af3da}
 </style>
 <h1>Go2 · Local controls</h1>
-<p>From a fresh start, say “Please pick up the red ball” or “Please bring the red ball closer and put it down” with arm and heading 0.25, or “Guide me through the maze” with navigation and the default heading.</p>
+<p>From a fresh start, say “Please pick up the red ball” or “Please bring the red ball closer and put it down” with arm and heading 0.25, or “Guide me through the maze” with navigation and the default heading. For the delivery start say “Please carry the red ball over the staircase”.</p>
 <p>Lower your hand to crouch, raise it to stand, or wave side to side to advance briefly. Keep the palm visible. One action per capture.</p>
 <button id="speak">Speak for 5 seconds</button> <button id="hand">Show gesture</button>
 <output id="statusText">Ready</output>
@@ -17,7 +17,12 @@ output{display:block;margin:18px 0;color:#9af3da}
 const view=document.querySelector('video'), out=document.querySelector('output');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function send(path,body){
-  const res=await fetch('/'+path,{method:'POST',headers:{'X-Go2':'1'},body});
+  let res=await fetch('/'+path,{method:'POST',headers:{'X-Go2':'1'},body});
+  while(res.status===202){
+    out.value=await res.text();
+    await wait(1000);
+    res=await fetch('/status',{cache:'no-store'});
+  }
   const text=await res.text();
   if(!res.ok) throw Error(text);
   return text;

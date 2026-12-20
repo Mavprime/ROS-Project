@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="receiving_frame">
+    <static>true</static>
+    <link name="rim">
+      <collision name="rim0">
+        <pose>-0.115 0 0.018 0 0 0</pose>
+        <geometry><box><size>0.01 0.24 0.036</size></box></geometry>
+      </collision>
+      <visual name="rim0">
+        <pose>-0.115 0 0.018 0 0 0</pose>
+        <geometry><box><size>0.01 0.24 0.036</size></box></geometry>
+        <material><ambient>0.98 0.64 0.08 1</ambient><diffuse>0.98 0.64 0.08 1</diffuse></material>
+      </visual>
+      <collision name="rim1">
+        <pose>0.115 0 0.018 0 0 0</pose>
+        <geometry><box><size>0.01 0.24 0.036</size></box></geometry>
+      </collision>
+      <visual name="rim1">
+        <pose>0.115 0 0.018 0 0 0</pose>
+        <geometry><box><size>0.01 0.24 0.036</size></box></geometry>
+        <material><ambient>0.98 0.64 0.08 1</ambient><diffuse>0.98 0.64 0.08 1</diffuse></material>
+      </visual>
+      <collision name="rim2">
+        <pose>0 -0.115 0.018 0 0 0</pose>
+        <geometry><box><size>0.22 0.01 0.036</size></box></geometry>
+      </collision>
+      <visual name="rim2">
+        <pose>0 -0.115 0.018 0 0 0</pose>
+        <geometry><box><size>0.22 0.01 0.036</size></box></geometry>
+        <material><ambient>0.98 0.64 0.08 1</ambient><diffuse>0.98 0.64 0.08 1</diffuse></material>
+      </visual>
+      <collision name="rim3">
+        <pose>0 0.115 0.018 0 0 0</pose>
+        <geometry><box><size>0.22 0.01 0.036</size></box></geometry>
+      </collision>
+      <visual name="rim3">
+        <pose>0 0.115 0.018 0 0 0</pose>
+        <geometry><box><size>0.22 0.01 0.036</size></box></geometry>
+        <material><ambient>0.98 0.64 0.08 1</ambient><diffuse>0.98 0.64 0.08 1</diffuse></material>
+      </visual>
+    </link>
+  </model>
+</sdf>

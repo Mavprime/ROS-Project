@@ -4,6 +4,7 @@ from math import atan2, cos, sin
 from time import monotonic
 
 import rclpy
+from demo_session import require_mode
 from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -75,6 +76,7 @@ class PickBall(Node):
         return reach, cross, drop
 
     def run(self):
+        require_mode(self, 'red')
         deadline = monotonic() + 35
         while not (self.feedback and self.pose and self.imu and self.commands.get_subscription_count()):
             rclpy.spin_once(self, timeout_sec=0.1)

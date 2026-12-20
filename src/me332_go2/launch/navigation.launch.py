@@ -18,8 +18,11 @@ def generate_launch_description():
             'max_vel_theta': '0.45',
             'max_vel_x': '0.20',
             'max_speed_xy': '0.20',
+            # CHAMP stalls on very small DWB terminal translation samples.
+            'min_speed_xy': '0.095',
+            'min_speed_theta': '0.20',
             'trans_stopped_velocity': '0.06',
-            'xy_goal_tolerance': '0.13',
+            'xy_goal_tolerance': '0.16',
             'yaw_goal_tolerance': '0.20',
             'required_movement_radius': '0.17',
             'movement_time_allowance': '20.0',

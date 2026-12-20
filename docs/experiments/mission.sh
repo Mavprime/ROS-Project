@@ -10,7 +10,9 @@ timeout 45 ros2 topic echo /odom/ground_truth nav_msgs/msg/Odometry --once --fie
 sleep 2
 {
 gz model -m go2 -p
-python3 tools/interact.py --wav build/interaction/request.ezDv.wav &
+args=()
+if [[ " $* " == *" seven:=true "* ]]; then args+=(--scara); fi
+python3 tools/interact.py "${args[@]}" --wav build/interaction/request.ezDv.wav &
 task=$!
 while kill -0 "$task" 2>/dev/null; do
     echo "ball $(timeout 5 gz model -m target_red_ball -p)"

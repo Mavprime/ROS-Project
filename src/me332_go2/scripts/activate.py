@@ -31,7 +31,7 @@ def main():
     mode = node.declare_parameter('mode', 'course').value
     # A small continuous stance drift consumes the mission reach margin
     # while the operator is preparing audio or recording the GUI.
-    if mode in ('mission', 'red', 'green', 'blue', 'scara') and node.declare_parameter('hold', False).value:
+    if mode in ('mission', 'seven_mission', 'red', 'green', 'blue', 'scara') and node.declare_parameter('hold', False).value:
         pause = node.create_client(Empty, '/pause_physics')
         if not pause.wait_for_service(timeout_sec=3):
             raise RuntimeError('Missing Gazebo pause service')

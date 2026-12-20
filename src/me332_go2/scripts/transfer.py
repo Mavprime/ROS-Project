@@ -4,7 +4,7 @@ from math import atan2, cos, hypot, sin
 from time import monotonic
 
 import rclpy
-from demo_session import require_mode
+from demo_session import cross_stairs, require_mode
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data
@@ -89,15 +89,7 @@ class Transfer(PickBall):
         self.move('lift',[x,y,-.07,grip,grip],2.)
         if self.target == 'mission':
             # Keep a short lever arm and both jaws closed throughout the crossing.
-            import sys
-            from pathlib import Path
-            sys.path.insert(0, str(Path(sys.argv[0]).absolute().parent))
-            from crawl import Crawl
-            walker = Crawl()
-            try:
-                walker.run()
-            finally:
-                walker.node.destroy_node()
+            cross_stairs()
             self.move('stabilize',[x,y,-.07,grip,grip],1.)
             self.x, self.y = 4.75, .55
             near,y,z = self.coords()

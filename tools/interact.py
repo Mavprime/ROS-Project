@@ -53,6 +53,8 @@ def speech_model():
 
 
 def scara_intent(text):
+    if intent(text) == 'mission':
+        return 'scara_mission'
     words = set(text.split())
     if words & {"not", "don't", "never", "stop", "yellow", "stairs", "staircase"}:
         return None
@@ -110,7 +112,7 @@ class Gestures:
         return 'Tracking', None
 
 
-TASKS = ('mission', 'pick', 'bring', 'maze', 'scara_red', 'scara_green', 'scara_blue')
+TASKS = ('mission', 'pick', 'bring', 'maze', 'scara_red', 'scara_green', 'scara_blue', 'scara_mission')
 
 
 def execute(action, report=None):

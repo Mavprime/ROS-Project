@@ -42,7 +42,7 @@ def scara_visuals(robot):
                 robot.remove(extension)
 
 
-def description(arm, fixture, scara=False, seven=False):
+def description(arm, fixture, scara=False, seven=False, transport=False):
     source = get_package_share_path('me332_go2') / 'urdf/course.xacro'
     robot = ET.fromstring(xacro.process_file(str(source), mappings={
         "arm": str(arm).lower(), "scara": str(scara).lower(),
@@ -54,6 +54,22 @@ def description(arm, fixture, scara=False, seven=False):
         system.extend(other.findall('joint'))
         robot.remove(other)
     stance = {'hip': 0.0, 'upper_leg': 1.02, 'lower_leg': -2.03}
+    if transport:
+        # Fold diagonally alongside the trunk. Keep the gripper facing forward.
+        for name, value in [('shoulder', -1.16), ('wrist', 1.16)]:
+            joint = system.find(f"joint[@name='{name}_joint']")
+            joint.find("state_interface[@name='position']/param[@name='initial_value']").text = str(value)
+    if seven:
+        # Apply joint torques through Gazebo's built-in position servo. Direct
+        # position writes on this long chain can destabilize the contact solver.
+        gains = {'shoulder': (120, 3), 'elbow': (90, 2.1), 'extension': (1800, 20),
+                 'quill': (2000, 16), 'wrist': (4, .04), 'pitch': (7, .06),
+                 'roll': (7, .06), 'left_jaw': (1000, 3), 'right_jaw': (1000, 3)}
+        for name, (kp, kd) in gains.items():
+            joint = system.find(f"joint[@name='{name}_joint']")
+            joint.find('command_interface').set('name', 'position_pid')
+            for key, value in [('pos_kp', kp), ('pos_ki', 0), ('pos_kd', kd)]:
+                ET.SubElement(joint, 'param', name=key).text = str(value)
     for joint in system.findall('joint'):
         if joint.find("command_interface[@name='effort']") is None:
             continue
@@ -114,43 +130,48 @@ def launch_course(context):
     heading = float(LaunchConfiguration('heading').perform(context))
     navigation = IfCondition(LaunchConfiguration('navigation')).evaluate(context)
     seven = IfCondition(LaunchConfiguration('seven')).evaluate(context)
+    mobile = IfCondition(LaunchConfiguration('mobile')).evaluate(context)
+    stairs = crawl or IfCondition(LaunchConfiguration('stairs')).evaluate(context)
     scara = seven or IfCondition(LaunchConfiguration('scara')).evaluate(context)
-    if scara:
-        if crawl or navigation or fixture != 'none' or IfCondition(LaunchConfiguration('stairs')).evaluate(context):
-            raise ValueError('scara:=true is a standalone three-object workcell')
-        arm = True
+    if mobile and not seven:
+        raise ValueError('Use mobile:=true with seven:=true')
+    if scara and (fixture != 'none' or (not seven and (navigation or stairs))):
+        raise ValueError('SCARA uses its own fixtures. Mobile modes require seven:=true.')
+    workcell = scara and not (mobile or navigation or stairs)
+    arm = arm or scara
+    if workcell:
         mode = 'scara'
     elif mission:
-        mode = 'mission'
+        mode = 'seven_mission' if seven else 'mission'
     elif crawl:
         mode = 'crawl'
     elif IfCondition(LaunchConfiguration('stairs')).evaluate(context):
         mode = 'stairs'
     elif fixture != 'none':
         mode = fixture
-    elif arm and abs(heading-.30) < .13:
+    elif arm and not seven and abs(heading-.30) < .13:
         mode = 'red'
     else:
         mode = 'course'
     if navigation and mode != 'course':
         raise ValueError('Use navigation:=true with the default course heading and world.')
-    model, laser_height = description(arm, fixture, scara, seven)
+    model, laser_height = description(arm, fixture, scara, seven,
+                                      transport=seven and not (workcell or mission))
     controllers = ['joint_states_controller', 'joint_group_effort_controller']
     if arm:
         controllers.append('arm_controller')
     world = get_package_share_path('robot_nav') / 'worlds/me332_final_project_classic.world'
-    if scara or fixture != 'none':
-        if crawl or IfCondition(LaunchConfiguration('stairs')).evaluate(context) or not arm:
-            raise ValueError('Use fixture with arm:=true in the official course only')
+    gait = {}
+    if stairs:
+        world = get_package_share_path('me332_go2') / 'worlds/stairs.world'
+        gait = {'gait.swing_height': 0.15, 'gait.nominal_height': 0.29,
+                'gait.stance_duration': 0.62, 'gait.com_x_translation': 0.025}
+    layout = None
+    if seven or workcell or fixture != 'none':
         layout = ET.parse(world)
-        if seven:
-            # Resolve the extra wrist constraints and the light payload contacts
-            # together. Use conservative relaxation for the long serial chain.
-            ode = ET.SubElement(layout.find('world/physics'), 'ode')
-            solver = ET.SubElement(ode, 'solver')
-            ET.SubElement(solver, 'type').text = 'quick'
-            ET.SubElement(solver, 'iters').text = '160'
-            ET.SubElement(solver, 'sor').text = '1.0'
+    if workcell or fixture != 'none':
+        if stairs or not arm:
+            raise ValueError('Use fixture with arm:=true in the official course only')
         name = 'target_green_cyl' if scara else {'green':'target_green_cyl','blue':'target_blue_cube'}[fixture]
         pose = layout.find(f"world/model[@name='{name}']/pose")
         xyz = pose.text.split()
@@ -179,15 +200,18 @@ def launch_course(context):
             block.text = ' '.join(coords)
             stand.find('pose').text = f'{coords[0]} {coords[1]} 0.0225 0 0 0'
             layout.find('world').append(stand)
+    if seven:
+        # Resolve the extra wrist constraints and light payload contacts together.
+        ode = ET.SubElement(layout.find('world/physics'), 'ode')
+        solver = ET.SubElement(ode, 'solver')
+        ET.SubElement(solver, 'type').text = 'quick'
+        ET.SubElement(solver, 'iters').text = '160'
+        ET.SubElement(solver, 'sor').text = '1.0'
+    if layout is not None:
         folder = TemporaryDirectory(prefix="me332-fixture-")
         atexit.register(folder.cleanup)
         world = Path(folder.name) / f'{fixture}.world'
         layout.write(world)
-    gait = {}
-    if crawl or IfCondition(LaunchConfiguration('stairs')).evaluate(context):
-        world = get_package_share_path('me332_go2') / 'worlds/stairs.world'
-        gait = {'gait.swing_height': 0.15, 'gait.nominal_height': 0.29,
-                'gait.stance_duration': 0.62, 'gait.com_x_translation': 0.025}
     config = get_package_share_path('go2_config') / 'config'
     clock = {'use_sim_time': True}
     spawner = Node(
@@ -197,7 +221,7 @@ def launch_course(context):
     spawn = Node(package='gazebo_ros', executable='spawn_entity.py', output='screen',
              arguments=['-entity', 'go2', '-topic', 'robot_description',
                         '-x', '-0.06' if mission else '0', '-y', '0.55' if mission else '0',
-                        '-z', '0.27', '-Y', '0.25' if scara else ('0.0' if crawl else LaunchConfiguration('heading'))])
+                        '-z', '0.27', '-Y', '0.25' if workcell else ('0.0' if crawl else LaunchConfiguration('heading'))])
 
     def after_spawn(event, context):
         if context.is_shutdown:
@@ -227,7 +251,7 @@ def launch_course(context):
                             '--params-file', str(get_package_share_path('me332_go2') / 'urdf/clock.yaml')], output='screen'),
         ExecuteProcess(cmd=['gzclient'], condition=IfCondition(LaunchConfiguration('gui'))),
         Node(package='gazebo_ros', executable='spawn_entity.py', output='screen',
-             condition=None if mission or scara else IfCondition(LaunchConfiguration('tray')),
+             condition=None if mission or workcell else IfCondition(LaunchConfiguration('tray')),
              arguments=['-entity', 'receiving_frame', '-file',
                         str(get_package_share_path('me332_go2') / 'worlds/receiver.sdf'),
                         '-x', '4.75' if mission else '0.655', '-y', '0.55' if mission else '0.22',
@@ -259,6 +283,7 @@ def generate_launch_description():
         DeclareLaunchArgument('navigation', default_value='false'),
         DeclareLaunchArgument('scara', default_value='false'),
         DeclareLaunchArgument('seven', default_value='false', description='SCARA with telescopic reach and three-axis wrist'),
+        DeclareLaunchArgument('mobile', default_value='false', description='Fold the seven-axis arm for CHAMP locomotion'),
         DeclareLaunchArgument('mission', default_value='false'),
         DeclareLaunchArgument('tray', default_value='false'),
         DeclareLaunchArgument('fixture', default_value='none', choices=['none','green','blue']),

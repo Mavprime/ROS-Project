@@ -8,7 +8,7 @@ from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data
 from scipy.spatial.transform import Rotation
 
-from demo_session import require_mode
+from demo_session import cross_stairs, require_mode
 from pick_ball import PickBall
 
 AXES = ['shoulder', 'elbow', 'quill', 'wrist', 'left_jaw', 'right_jaw']
@@ -101,27 +101,39 @@ class Scara(PickBall):
 
     def run(self):
         target = self.declare_parameter('target', 'red').value
-        order = ['red','green','blue'] if target == 'all' else [target]
+        mission = target == 'mission'
+        order = ['red','green','blue'] if target == 'all' else ['red' if mission else target]
         if not all(name in TASKS for name in order):
-            raise ValueError('Use red, green, blue or all')
-        require_mode(self, 'scara')
+            raise ValueError('Use red, green, blue, all or mission')
+        require_mode(self, 'seven_mission' if mission else 'scara')
         deadline = monotonic()+12
         while not (self.feedback and self.base and self.commands.get_subscription_count()):
             rclpy.spin_once(self, timeout_sec=.1)
             if monotonic()>deadline:
                 raise TimeoutError('Missing SCARA joint or base feedback')
-        if max(map(abs, self.feedback))>.012:
-            raise RuntimeError('Start with the arm folded and empty')
         folded = [0.] * (7 if self.seven else 4)
+        if self.seven and not mission:
+            # Keep the elbow inside the near wall even after stance drift.
+            # Counter-rotate the wrist so the empty jaws face forward.
+            folded[0], folded[4] = .30, -.30
+        home_error = max(abs(a-b) for a, b in zip(self.feedback, folded + [0., 0.]))
+        if min(max(map(abs, self.feedback)), home_error) > .012:
+            raise RuntimeError('Start with the arm folded and empty')
         clearance = .24 if self.seven else .26
-        self.step('settle', folded, 0., .8)
+        if mission:
+            clearance = .21
+        # Hold the measured home while the first simulation clock samples arrive.
+        home = folded if home_error <= .012 else [0.] * len(folded)
+        self.step('settle', home, 0., .8)
         for name in order:
             source, z, dest, yaw = TASKS[name]
+            if mission:
+                source, dest, yaw = (.38, .55), (4.75, .55), 0.
             self.get_logger().info(f'{name} from {source} to {dest}')
             # Recalculate after extension to compensate stance pitch under load.
             # Limit spread inside the ball receiver's 220 mm rim.
             opened = 0. if name == 'red' else -.018
-            self.extension = EXTENSION[name]
+            self.extension = 0. if mission else EXTENSION[name]
             if self.seven and name == 'blue':
                 # Reposition the elbow over the same target before descending.
                 self.extension = .035
@@ -139,15 +151,29 @@ class Scara(PickBall):
             raised = grasp.copy()
             raised[3 if self.seven else 2] += .135
             self.step('lift', raised, grip, 1.7)
-            if self.seven and name == 'red':
+            if mission:
+                cross_stairs()
+                # Refresh base pose and arm feedback after the gait's own spin loop.
+                self.step('stabilize', raised, grip, 1.)
+            elif self.seven and name == 'red':
                 # Tip the loaded tool on each axis, then level it over the receiver.
                 self.step('pitch', self.goal((.86, .28), .215, yaw, pitch=.23), grip, 1.35)
                 self.step('roll', self.goal((.76, .25), .215, yaw, roll=-.24), grip, 1.45)
-            self.step('carry', self.goal(dest,.23,yaw), grip, 2.)
-            place = self.goal(dest,.080,yaw)
+            self.step('carry', self.goal(dest, .20 if mission else .23, yaw), grip, 2.)
+            # At full rail extension the chassis can pitch forward under load.
+            # Keep the cube support lips clear of the floor as the jaws open.
+            release_height = .105 if self.seven and name == 'blue' else .080
+            place = self.goal(dest, release_height, yaw)
             self.step('lower', place, grip, 1.7)
             self.step('open', place, opened, 1.2)
-            self.step('clear', self.goal(dest, clearance, yaw), opened, 1.8)
+            if self.seven and not mission:
+                # Retract along the quill before swinging. A pitched chassis can
+                # put a fixed world clearance above the 39 mm upper stroke limit.
+                clear = place.copy()
+                clear[3] = min(.035, place[3] + .15)
+            else:
+                clear = self.goal(dest, clearance, yaw)
+            self.step('clear', clear, opened, 1.8)
             self.step('fold', folded, 0., 2.)
 
 

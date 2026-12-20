@@ -6,6 +6,19 @@ from std_msgs.msg import String
 from std_srvs.srv import Empty
 
 
+def cross_stairs():
+    """Run the installed stair gait while the arm controller holds its last goal."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(sys.argv[0]).absolute().parent))
+    from crawl import Crawl
+    walker = Crawl()
+    try:
+        walker.run()
+    finally:
+        walker.node.destroy_node()
+
+
 def require_mode(node, expected):
     modes = []
     sub = node.create_subscription(String, '/me332/ready', lambda msg: modes.append(msg.data), 1)
@@ -20,6 +33,7 @@ def require_mode(node, expected):
     mode, _, hold = modes[-1].partition('/')
     options = {
         'scara': 'scara:=true',
+        'seven_mission': 'seven:=true mission:=true',
         'mission': 'mission:=true', 'course': 'arm:=true navigation:=true',
         'red': 'arm:=true heading:=0.25 tray:=true',
         'green': 'arm:=true heading:=1.26 fixture:=green',

@@ -229,9 +229,133 @@ For HTTP voice use python3 tools/interact.py instead of running the matching tas
 - GUI=true bash docs/experiments/transfer.sh guiGreen01 green and GUI=true bash docs/experiments/transfer.sh guiBlue01 blue passed with recording holds. Final positions (0.224,0.691,0.045) and (0.781,0.656,0.045), stable over final readings. The direct-from-floor limitation for both fixtures remains.
 - Regression harnesses saved under ignored build/ (local), from repo root. Use fresh labels on replay. Use one GUI at a time.
 ```
-bash build/mazeArm.sh repeatMenuMaze
+bash docs/experiments/mazeArm.sh repeatMenuMaze
 bash build/negTest.sh repeatMenuGestures
 bash build/httpReg.sh repeatMenuPick
 GUI=true bash docs/experiments/mission.sh repeatMenuDelivery mission:=true
 ```
 The first three scripts override DDS domain and Classic port for isolated tests. Browser regression sends PCM data to the real local server, tests a duplicate POST and drops a TCP connection. Refresh any previously open webpage after restarting the server. No system package changes, commits or pushes.
+
+## Experimental arm upgrade — 2026-12-20
+
+Branch `experimental/arm-upgrade`, base `762c759`. The manual p. 1 requires three or more independent DOF and 3D manipulation. The original custom reach, cross and lift slides independently span X, Y and Z (630, 240 and 310 mm travel), even excluding the jaws. Keep the recorded original for the maze and staircase delivery.
+
+Opt in with `scara:=true`. The custom RRPR arm uses two 620 mm horizontal links, shoulder and elbow yaw, 340 mm vertical travel and independent wrist yaw plus paired jaws. Analytical IK uses known object coordinates and Gazebo base pose, with a 0.16–1.235 m shoulder radius guard and joint limits. This is a stationary demo with three original XY pickup points, two 45 mm stands and a ball receiver. No object attachment or teleporting. No perception of moved objects. Standalone mode excludes navigation and staircase launches.
+
+Files in me332_go2 include urdf/{arm,scara}.xacro, config/scara.yaml, launch/course.launch.py, scripts/{activate,demo_session,scara}.py and CMakeLists.txt. Also tools/interact.py and docs/experiments/scara.sh. No system dependency changes. Default arm model checked against the original. Stable missions were not rerun.
+
+- scara01–05 debugging included tipping and block ejection. Adjusted opening, support clearance and grip, lifted vertically first and raised the slide end 22 mm to clear the taller objects.
+- scara06 passed in GUI-enabled Classic. Three 16 kHz WAV requests were transcribed and executed in one simulation. Peak sampled lifts from `gz model -m NAME -p` were red 155.3 mm, green 127.6 mm and blue 126.7 mm. Final XY positions in metres were (0.733, 0.179), (0.274, 0.651), (0.760, 0.648). All settled at Z ≈ 0.045 m, cylinder upright, ball within the frame. The base drifted about 37 mm. Logs are local. Browser microphone input for the new mode remains a manual check.
+- scara07 passed on a fresh GUI launch with target:=all. Red, green and blue rose 162.9, 124.8 and 120.4 mm and settled at (0.700, 0.297), (0.265, 0.664) and (0.758, 0.648) m. Arm folded and base remained upright. Two runs do not establish long-term reliability.
+
+Run from ~/ROS-Project in WSL. Source tools/go2-env.bash in both terminals. Stop previous launches first.
+
+```bash
+# Terminal 1
+cd ~/ROS-Project
+source tools/go2-env.bash
+colcon build --symlink-install --packages-select me332_go2
+ros2 launch me332_go2 course.launch.py gui:=true scara:=true
+# Terminal 2 after scara/hold
+cd ~/ROS-Project
+source tools/go2-env.bash
+ros2 run me332_go2 scara.py --ros-args -p use_sim_time:=true -p target:=all
+```
+
+For voice use `python3 tools/interact.py --scara` instead of the last command. Open http://localhost:8765 and click **Speak for 5 seconds** per request. Say “Please pick up the red ball”, then repeat for “green cylinder” and “blue block” after each fold. Use each target once per launch. Restart the simulation to reset objects. Frame all three objects from above and slightly to the side. Confirm pickup, clearance, release and fold visually.
+
+Local experiments used `bash docs/experiments/scara.sh scara06 voice` (cached pick16, scara-green-16 and scara-blue-16 WAVs under build/interaction) and `bash docs/experiments/scara.sh scara07 all`. Use a fresh label for every replay. The harness launches and closes Gazebo, so stop any manual launch first.
+
+## SCARA industrial styling and recording check
+
+Local pre-styling checkpoint `build/scara-before-refinement.tar.gz` verified with tar -d. To inspect a recoverable copy, run `mkdir -p build/scara-reference && tar -xzf build/scara-before-refinement.tar.gz -C build/scara-reference`. The earlier files are under that directory. Keep the archive if cleaning build.
+
+- scripts/build_scara_meshes.py and CMakeLists.txt generate seven original COLLADA meshes at configure time. launch/course.launch.py applies them and frames the SCARA scene only. Four axes plus the jaws. The tapered shells, flanges, guides and open finger frames are visual details. The modeled collision surfaces including solid finger contacts, inertias, joints and controller definitions matched the checkpoint.
+- Ran `bash docs/experiments/scara.sh scara08 all` after building. Gazebo sampled peak lifts of 160.8 mm red, 122.7 mm green and 120.7 mm blue. Final XY in metres were (0.610, 0.142), (0.272, 0.656), (0.758, 0.645), respectively, with all centres at Z ≈ 0.045 m. All three transfers passed and the arm folded. The existing stand name warnings appeared at startup. Evidence in scara08.log and scara08.launch.log.
+- After the transfer run, adjusted only the SCARA GUI camera and verified the folded arm and three targets in a paused launch. Preview in build/scara-screen.png. Use the two terminal commands above with target:=all. Start recording at scara/hold before sending the command. No new voice or mobile tests.
+
+## Seven-axis SCARA development
+
+The polished RRPR arm has independent shoulder, elbow, vertical slide and wrist yaw joints. Its original launch remains `scara:=true`. Before development I verified `build/scara-polished-4axis.tar.gz` with tar -d. To inspect the backup in a fresh directory use `mkdir -p build/scara-polished-reference && tar -xzf build/scara-polished-4axis.tar.gz -C build/scara-polished-reference`. The original shared pick_ball.py is also available at 762c759.
+
+- Opt in with `seven:=true`. Joint order is shoulder yaw, elbow yaw, forearm extension (0–150 mm), vertical stroke (279 mm), wrist yaw, pitch, roll. Pitch and roll each allow ±0.52 radians. The coupled fingers are excluded from the seven. The theoretical fully extended planar length increases from 1.24 to 1.39 m. This option trades 61 mm of vertical stroke for wrist clearance.
+- The analytical solver accounts for the 109 mm offset between intersecting wrist axes and the grasp point. It takes a world pose and extension, converts to trunk coordinates using Gazebo base feedback and solves the positive elbow branch. A numerical kinematics check at 35 and 140 mm extension gave rank six at the same test pose. The extra joint gives a choice of elbow posture. This is a local result, subject to joint and workspace limits.
+- Reused the polished mesh generator, gripper, ROS position control, targets, fixtures and transfer sequence. Changes in me332_go2 include launch/course.launch.py, urdf/{arm,scara,scara_wrist}.xacro, config/scara_seven.yaml, scripts/{scara,pick_ball,build_scara_meshes}.py and the local docs/experiments/scara.sh harness.
+- Ran `SEVEN=true bash docs/experiments/scara.sh seven01 all` and repeated with unique labels seven02 and seven03. All three lifted and tilted the red ball. The cylinder was ejected during carry. Wrist inertia and damping tuning, closer fingers and smooth 4 ms command scheduling alone did not resolve this. Seven-axis mode now asks the temporary Classic scene for 160 ODE iterations with SOR 1.0. Course source world and payload parameters are preserved.
+- PASS in one full GUI run with `SEVEN=true bash docs/experiments/scara.sh seven04 all`. Use a new label for replay. See seven04.log, seven04.launch.log and build/seven04.png. Sampled peak lifts were 164.7 mm red, 126.2 mm green, 137.6 mm blue. Last XY positions in metres were (0.603, 0.227), (0.260, 0.645), (0.754, 0.635). Ball rolled inside its receiver, cylinder remained upright with residual spin, cube settled flat. Base moved about 56 mm and stayed upright. Arm folded after all three. Earlier trials failed, so repeatability of the final tuning remains unmeasured.
+- Red loaded pitch and roll stages reached +13.24° and −14.24° in joint feedback. Above the same commanded blue target the rail changed from 35 to 140 mm, shoulder from 78.99° to 67.16° and elbow from −99.05° to −81.84°. Endpoints were commanded to the same tool pose. No continuous Cartesian path accuracy claim.
+
+```bash
+# Terminal 1 in WSL
+cd ~/ROS-Project
+source tools/go2-env.bash
+colcon build --symlink-install --packages-select me332_go2
+ros2 launch me332_go2 course.launch.py gui:=true seven:=true
+
+# Terminal 2 in WSL
+cd ~/ROS-Project
+source tools/go2-env.bash
+ros2 topic echo /me332/ready --once
+# Wait for scara/hold, start recording, then run
+ros2 run me332_go2 scara.py --ros-args -p use_sim_time:=true -p target:=all
+```
+
+Allow roughly two minutes. To use the polished four-axis fallback, restart with `scara:=true` in place of `seven:=true` and use the same Terminal 2 commands. The new sequence was tested on the stationary three-object scene only.
+
+## Seven-axis full integration — experimental/full-integration
+
+Local 6501cb8 on experimental/arm-upgrade preserves the polished arms. Main stays at 762c759. The journal and logs are local. Code changes cover course.launch.py, activate.py, demo_session.py, scara.py, transfer.py, tools/interact.py and docs/experiments/{mission,scara}.sh. No new dependency. The no-arm, original arm, green/blue fixture and four-axis generated robot descriptions matched 6501cb8. Seven-axis geometry is preserved with position PID control.
+
+- intMaze1 and intSteps1 lost balance using direct position control. The direct ODE solver made intMaze2 and intSteps2 unstable. Kept the iterative solver and used Gazebo position PID for the mobile seven-axis chain. Shoulder −1.16 and wrist +1.16 rad tuck the elbow beside the trunk. Delivery starts in pickup posture, keeps the rail retracted, closes the physical jaws throughout the existing stair gait and recomputes release from fresh base feedback. No model pose writes or attachment.
+- intMotion2 passed with recorded wave.mp4 and wave2.mp4. Lower and raise at frames 224 and 480, Gazebo base Z 236.6 → 180.0 → 236.4 mm. The earlier lower.mp4 returned Tracking. Motion probe showed 720 finite lidar ranges, 0.657 m in the walking phase, 0.677 m including stopping, 24.5° settled turn and 3.1 mm drift over 2 s. TF lookups returned.
+- intMaze3 passed in headless Classic with the recorded maze16.wav instruction. Five Nav2 successes in 115 s. Final Gazebo XY (−6.01044, −5.77743) m, 0.223 m from the finish. See intMaze3.csv and intMaze3.log. intSteps3 headless passed 3 up and 3 down in 164 s simulated, final (4.079, 0.012, 0.291) m, beyond last edge at 3.60 m.
+- intDelivery1 GUI passed. Recorded request.ezDv.wav → scara_mission. Ball started at (0.38, 0.55, 0.045), reached Z 0.507 at X 2.015 m over the crest, peak sampled Z 0.575 m. Three final readings at (4.7793, 0.6151, 0.045), 71 mm from receiver centre. Final Go2 X 4.111 m, arm folded. One pass per successful configuration. Browser live microphone and webcam remain a manual check.
+- intVoice1 recognized and placed all three objects. Base pitch made the final clear command exceed the quill limit. Changed workcell retraction to vertical motion within available travel. intVoice2 timed out on an initial Gazebo pose query before speech. intVoice3 ended with a Gazebo shared pointer assertion during the blue carry. The seven-axis workcell now uses the same joint servos as the mobile configurations.
+- intVoice4 timed out reading the initial paused pose. intVoice5 placed red and green but the wrist deflected during blue lowering. intVoice6 passed all three releases with 25 mm extra blue clearance (sampled lifts 160, 128 and 123 mm), then missed final shoulder home by 0.022 rad after base drift. Switched the workcell parking angles to shoulder +0.30 and wrist −0.30 rad for wall clearance. intVoice7 commanded the parking pose too early on startup. The next run holds the measured home through the initial simulation clock update.
+
+- intVoice8 GUI passed red and green voice transfers with lifts 161.1 mm and 134.2 mm, both released and folded. The third request lifted blue 127 mm and transported it, but jaw opening hit a tracking error. Base X had drifted about 61 mm. intBlue1 GUI on a fresh launch passed the recorded blue request, lifted 127.8 mm, released flat at (0.71954, 0.63392, 0.045) m, 8.9 mm from target, folded with 0.00080 maximum joint error. Three consecutive transfers remain unreliable. Record red then green, restart Gazebo before blue. Earlier technical logs and all local artifacts preserved.
+
+### GUI replay
+
+Start from fresh WSL terminals. In each run `cd ~/ROS-Project` then `source tools/go2-env.bash`. Build once with `colcon build --symlink-install --packages-select me332_go2`. Stop the old launch and interaction server with Ctrl+C and wait for shutdown between scenes. Wait for Go2 controllers active or `ros2 topic echo /me332/ready --once`. Keep automatic holds paused until the matching task starts.
+
+```bash
+# Each pair is launch in terminal 1, then action in terminal 2.
+ros2 launch me332_go2 course.launch.py gui:=true seven:=true mobile:=true
+python3 docs/experiments/motion.py
+
+# Same launch, fresh scene for gestures
+python3 tools/interact.py
+
+ros2 launch me332_go2 course.launch.py gui:=true seven:=true navigation:=true
+ros2 lifecycle get /bt_navigator   # wait for active
+python3 tools/interact.py --wav build/interaction/maze16.wav
+
+ros2 launch me332_go2 course.launch.py gui:=true seven:=true
+python3 tools/interact.py --scara
+
+ros2 launch me332_go2 course.launch.py gui:=true seven:=true crawl:=true
+ros2 run me332_go2 crawl.py --ros-args -p use_sim_time:=true
+
+ros2 launch me332_go2 course.launch.py gui:=true seven:=true mission:=true
+python3 tools/interact.py --scara --wav build/interaction/request.ezDv.wav
+```
+
+Browser at http://localhost:8765. Use Show gesture, lower or raise one visible palm per capture. For voice use Speak for 5 seconds. Use the server with --scara for pickup and delivery. Say “Please pick up the red ball”, then “Please pick up the green cylinder” after folding. Restart the workcell and say “Please pick up the blue block” first on the fresh launch. In the mission say “Please carry the red ball over the staircase”. For maze speech use plain python3 tools/interact.py and say “Please guide me through the maze to the finish”. For direct replay use ros2 run me332_go2 maze.py or ros2 run me332_go2 scara.py --ros-args -p use_sim_time:=true -p target:=mission in the corresponding scene. Four-axis fallback uses scara:=true alone. Original prismatic launch commands are above.
+
+### Exact local regression invocations
+
+From the repository root in Bash with a fresh log label each time. Headless runs for maze, empty stairs and gestures, GUI for delivery and workcell. The sed filters only adapt existing harness arguments for their isolated domains.
+
+```bash
+sed 's/navigation:=true arm:=true gui:=true/navigation:=true seven:=true gui:=false/' docs/experiments/mazeArm.sh | bash -s -- intMaze3
+sed '/^source tools/a export ROS_DOMAIN_ID=74 GAZEBO_MASTER_URI=http://127.0.0.1:11374' docs/experiments/crawl.sh | GUI=false bash -s -- intSteps3 crawl:=true seven:=true
+sed '/^source tools/a export ROS_DOMAIN_ID=75 GAZEBO_MASTER_URI=http://127.0.0.1:11375' docs/experiments/mission.sh | GUI=true bash -s -- intDelivery1 mission:=true seven:=true
+sed '/^source tools/a export ROS_DOMAIN_ID=77 GAZEBO_MASTER_URI=http://127.0.0.1:11377' docs/experiments/scara.sh | SEVEN=true bash -s -- intVoice4 voice
+SEVEN=true bash docs/experiments/scara.sh intVoice8 voice
+sed 's/for clip in pick16 scara-green-16 scara-blue-16/for clip in scara-blue-16/' docs/experiments/scara.sh | SEVEN=true bash -s -- intBlue1 voice
+# With the mobile launch in another shell, replay inputs in order
+python3 tools/interact.py --video build/interaction/wave.mp4
+python3 tools/interact.py --video build/interaction/wave2.mp4
+python3 docs/experiments/motion.py
+```

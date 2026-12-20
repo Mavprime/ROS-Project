@@ -8,7 +8,7 @@ sim=$!
 trap 'kill -INT -- -"$sim" 2>/dev/null || true; sleep 5; kill -TERM -- -"$sim" 2>/dev/null || true' EXIT
 timeout 35 ros2 topic echo /me332/ready std_msgs/msg/String --once
 {
-timeout 4 gz model -m go2 -p
+timeout 5 gz model -m go2 -p || echo "Initial pose unavailable while paused"
 if [[ "$2" == 'voice' ]]; then
     (
         for clip in pick16 scara-green-16 scara-blue-16; do
@@ -21,10 +21,10 @@ fi
 task=$!
 while kill -0 "$task" 2>/dev/null; do
     for obj in target_red_ball target_green_cyl target_blue_cube; do
-        echo "$obj $(timeout 4 gz model -m "$obj" -p)"
+        echo "$obj $(timeout 12 gz model -m "$obj" -p)"
     done
     sleep .3
 done
 wait "$task"
-timeout 4 gz model -m go2 -p
+timeout 12 gz model -m go2 -p
 } 2>&1 | tee "$run.log" | tail -7

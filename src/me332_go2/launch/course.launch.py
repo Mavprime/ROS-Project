@@ -245,11 +245,15 @@ def launch_course(context):
                 str(get_package_share_path('me332_go2') / 'launch/navigation.launch.py'))))
         return actions
 
+    # WSLg audio discovery can block OpenAL past the 30 s spawn timeout.
+    gazebo_env = {'ALSOFT_DRIVERS': os.environ.get('ALSOFT_DRIVERS', 'null')}
     return [
         ExecuteProcess(cmd=['gzserver', '-u', '-s', 'libgazebo_ros_init.so',
                             '-s', 'libgazebo_ros_factory.so', str(world), '--ros-args',
-                            '--params-file', str(get_package_share_path('me332_go2') / 'urdf/clock.yaml')], output='screen'),
-        ExecuteProcess(cmd=['gzclient'], condition=IfCondition(LaunchConfiguration('gui'))),
+                            '--params-file', str(get_package_share_path('me332_go2') / 'urdf/clock.yaml')],
+                       additional_env=gazebo_env, output='screen'),
+        ExecuteProcess(cmd=['gzclient'], additional_env=gazebo_env,
+                       condition=IfCondition(LaunchConfiguration('gui'))),
         Node(package='gazebo_ros', executable='spawn_entity.py', output='screen',
              condition=None if mission or workcell else IfCondition(LaunchConfiguration('tray')),
              arguments=['-entity', 'receiving_frame', '-file',
